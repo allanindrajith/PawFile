@@ -192,17 +192,21 @@ export default function OwnerApp({ profile, onSignOut, onRefresh }) {
     <Shell tabs={TABS} tab={tab} onHome={onSignOut} homeLabel="Sign out" onTab={(t) => go(t)} live={live}
       overlay={toast && <div className="toast" role="status">{toast}</div>} {...extra}>{children}</Shell>
   );
-  const chips = (r) => (
-    <div className="chips"><span className="chip">{scopeLabel(scope)}</span><span className="chip">{durLabel(dur)}</span></div>
-  );
-  const choices = (
+  const choices = (whoLabel) => (
     <>
       <p className="label">WHAT CAN THEY SEE?</p>
       {SCOPES.map((o) => <Radio key={o.id} on={scope === o.id} onClick={() => setScope(o.id)}>{o.label}</Radio>)}
       <p className="label">FOR HOW LONG?</p>
       {DURATIONS.map((o) => <Radio key={o.id} on={dur === o.id} onClick={() => setDur(o.id)}>{o.label}</Radio>)}
-      <p className="label">YOU’RE ABOUT TO SHARE</p>
-      {chips()}
+      <div className="card">
+        <b>Summary before you confirm</b>
+        <dl className="kv">
+          <dt>Who</dt><dd>{whoLabel}</dd>
+          <dt>What</dt><dd>{scopeLabel(scope)}</dd>
+          <dt>For how long</dt><dd>{durLabel(dur)}</dd>
+        </dl>
+        <p className="small" style={{ marginBottom: 0 }}>Enforced by PawFile’s database rules (RLS) and automatic expiry — not by this screen. Clinic verification is manual in this prototype.</p>
+      </div>
     </>
   );
 
@@ -345,7 +349,7 @@ export default function OwnerApp({ profile, onSignOut, onRefresh }) {
         <h1>{sel.requested_by_name || 'A clinic'} wants to see {sel.pet_name}’s record</h1>
         <p className="meta">Asked {ago(sel.created_at)}. Nothing is shared until you approve.</p>
         {errBanner}
-        {choices}
+        {choices(sel.requested_by_name || 'Requesting clinic')}
         <div className="btns">
           <Btn onClick={() => { setPinFor('approve'); setPin(''); setPinErr(''); go('pin'); }}>Approve</Btn>
           <Btn kind="secondary" onClick={decline} disabled={busy}>Decline</Btn>
@@ -389,9 +393,18 @@ export default function OwnerApp({ profile, onSignOut, onRefresh }) {
       <>
         <div className="big-check">✓</div>
         <h1>Access approved</h1>
-        <Banner kind="ok" title={`${sel.requested_by_name || 'The clinic'} can now see ${sel.pet_name}’s record`}>
-          {scopeLabel(scope)} · {durLabel(dur)}. You can stop sharing at any time.
+        <Banner kind="ok" title="Permission recorded">
+          We’ll tell you when they add a visit. You can stop sharing at any time.
         </Banner>
+        <div className="card">
+          <b>Active permission</b>
+          <dl className="kv">
+            <dt>Who</dt><dd>{sel.requested_by_name || 'The clinic'}</dd>
+            <dt>What</dt><dd>{scopeLabel(scope)}</dd>
+            <dt>For how long</dt><dd>{durLabel(dur)}</dd>
+          </dl>
+          <p className="small" style={{ marginBottom: 0 }}>Enforced server-side via Postgres RLS and automatic expiry — not by this confirmation screen.</p>
+        </div>
         <Btn onClick={() => go('home')}>Back to home</Btn>
         <Btn kind="secondary" onClick={() => go('access')}>Who can see {sel.pet_name}’s record</Btn>
       </>,
@@ -473,7 +486,7 @@ export default function OwnerApp({ profile, onSignOut, onRefresh }) {
             <select value={pet.id} onChange={(e) => setPetId(e.target.value)}>{pets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
           </Field>
         )}
-        {choices}
+        {choices('First verified clinic that enters this code')}
         <Btn onClick={() => { setPinFor('code'); setPin(''); setPinErr(''); go('codepin'); }}>Create code</Btn>
       </>,
       { onBack: () => go('home') },
@@ -492,7 +505,14 @@ export default function OwnerApp({ profile, onSignOut, onRefresh }) {
         <>
           <p className="meta">Read this code to the clinic:</p>
           <div className="code" aria-live="polite">{spaced(issued.code)}</div>
-          <p className="meta">Valid for {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} · {scopeLabel(scope)} · {durLabel(dur)}</p>
+          <div className="card">
+            <b>What this code grants</b>
+            <dl className="kv">
+              <dt>Who</dt><dd>First verified clinic that enters this code</dd>
+              <dt>What</dt><dd>{scopeLabel(scope)}</dd>
+              <dt>For how long</dt><dd>{durLabel(dur)} · code expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</dd>
+            </dl>
+          </div>
           <p className="small">Created {fmtDateTime(new Date(issued.expires_at).getTime() - 600000)}. We’ll tell you here when it’s used.</p>
         </>
       ) : (

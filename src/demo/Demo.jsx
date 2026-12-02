@@ -51,6 +51,7 @@ function VetApp({ onHome }) {
   const [ack, setAck] = useState(false);
   const [override, setOverride] = useState(false);
   const [syncTries, setSyncTries] = useState(0);
+  const [pendingOffline, setPendingOffline] = useState(false);
   const [emReason, setEmReason] = useState('Hit by car, owner not answering phone');
   const [emOk, setEmOk] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
@@ -79,14 +80,30 @@ function VetApp({ onHome }) {
   };
   const fillAfterChoice = () => setForm((f) => ({ ...f, diagnosis: f.diagnosis.trim() || 'Carpal sprain, front left', batch: f.batch.trim() || 'DH-2291' }));
   const switchMelox = () => { setTreat('Meloxicam 1.5 mg/ml, 7 days'); setOverride(false); setConflict(false); fillAfterChoice(); setErrors({}); go('J2-03'); };
-  const confirmShare = () => { const n = syncTries + 1; setSyncTries(n); go(n === 1 ? 'J2-04' : 'J2-05'); };
-  const retry = () => { setSyncTries(syncTries + 1); go('J2-05'); };
+  const confirmShare = () => {
+    const n = syncTries + 1;
+    setSyncTries(n);
+    if (n === 1) { setPendingOffline(true); go('J2-04'); }
+    else { setPendingOffline(false); go('J2-05'); }
+  };
+  const retry = () => { setSyncTries(syncTries + 1); setPendingOffline(false); go('J2-05'); };
   const unlockWithCode = () => {
     if (code.replace(/\s/g, '') === '482913') { setUnlocked(true); setCodeErr(false); go('J1-06'); } else setCodeErr(true);
   };
 
+  const banner = (
+    <>
+      <div className="sim-strip" role="status">Simulation · Example data (Max) · Nothing is saved to a server</div>
+      {pendingOffline && s !== 'J2-04' && (
+        <button className="outbox-btn" onClick={() => go('J2-04')}>
+          Offline draft saved on this device · Not shared yet — Tap to retry
+        </button>
+      )}
+    </>
+  );
+
   const shell = (children, extra = {}) => (
-    <Shell tabs={VET_TABS} tab={tab} onTab={onTab} onHome={onHome} {...extra}>{children}</Shell>
+    <Shell tabs={VET_TABS} tab={tab} onTab={onTab} onHome={onHome} banner={banner} {...extra}>{children}</Shell>
   );
 
   switch (s) {
@@ -221,7 +238,7 @@ function VetApp({ onHome }) {
         overlay: conflict && (
           <div className="overlay"><div className="sheet" role="alertdialog" aria-labelledby="ac">
             <h2 id="ac">Allergy conflict: Max is allergic to Penicillin</h2>
-            <p className="meta">You prescribed Amoxicillin 250 mg. Amoxicillin is a penicillin-type antibiotic. You must decide before saving. Choose what to do:</p>
+            <p className="meta">You prescribed Amoxicillin 250 mg (a penicillin-type antibiotic). PawFile warns rather than blocks because recorded allergies can be outdated or mild, and clinical judgement stays with the licensed vet.</p>
             <Btn onClick={switchMelox}>Switch to Meloxicam 1.5 mg/ml</Btn>
             <Btn kind="secondary" onClick={() => { fillAfterChoice(); setErrors({}); go('J2-06'); }}>Keep Amoxicillin and give a reason</Btn>
           </div></div>
@@ -232,7 +249,7 @@ function VetApp({ onHome }) {
       return shell(<>
         <h1>Keep Amoxicillin?</h1>
         <p className="meta">Max · Labrador Retriever · 6 years · <b style={{ color: 'var(--red)' }}>Allergy: Penicillin</b></p>
-        <Banner kind="err" title="You’re overriding an allergy warning">Your reason is saved with this visit. Laura K. and every clinic that can see Max’s record will see it.</Banner>
+        <Banner kind="err" title="Clinical decision stays with you">PawFile never hard-blocks treatment because allergies can be unconfirmed or outweighed by urgent need. Your override reason is permanently attached to the shared visit for Laura K. and future clinics.</Banner>
         <div className="field"><label htmlFor="or">Reason (required)</label><textarea id="or" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
         <label className="row" style={{ marginBottom: 14, fontSize: 15 }}><input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} style={{ width: 20, height: 20 }} /> I take clinical responsibility for this decision</label>
         <Btn disabled={!ack || !reason.trim()} onClick={() => { setOverride(true); go('J2-07'); }}>Continue to review</Btn>
@@ -258,10 +275,20 @@ function VetApp({ onHome }) {
     case 'J2-04':
       return shell(<>
         <h1>Couldn’t reach PawFile</h1>
-        <Banner kind="warn" title="You’re offline">Your internet connection dropped. The visit is saved on this device and will be shared automatically when you’re back online. Nothing is lost.</Banner>
-        <div className="card"><span className="pill warn">Waiting to sync (1)</span><p>Max · visit 12 Oct 2026 · saved 10:52</p></div>
+        <Banner kind="warn" title="You’re offline (simulated first save)">Your connection dropped before the visit reached PawFile. Nothing you typed is lost, but nothing has been shared yet.</Banner>
+        <div className="split-status">
+          <div className="split-box saved">
+            <b>Saved on this device</b>
+            Visit note ({form.diagnosis || 'Carpal sprain, front left'}), treatment ({treat}){override ? ', and your allergy override reason' : ''}. Kept locally until sync succeeds.
+          </div>
+          <div className="split-box unshared">
+            <b>Not shared yet</b>
+            Laura K. (owner) and other clinics cannot see this visit, and no notifications or vaccine reminders have been sent.
+          </div>
+        </div>
+        <div className="card"><span className="pill warn">Waiting to sync (1)</span><p>Max · visit 12 Oct 2026 · saved locally at 10:52</p></div>
         <Btn onClick={retry}>Try again now</Btn>
-        <Btn kind="ghost" onClick={() => go('J1-01')}>Back to today</Btn>
+        <Btn kind="ghost" onClick={() => go('J1-01')}>Back to today (keep draft saved)</Btn>
       </>);
     case 'J2-05':
       return shell(<>
@@ -296,7 +323,9 @@ function OwnerApp({ onHome }) {
   const closeReq = (id) => setPending((p) => p.filter((x) => x !== id));
   const clinics = 1 + (vilnius ? 1 : 0) + (kaunasCode ? 1 : 0);
   const shell = (children, back) => (
-    <Shell tabs={OWN_TABS} tab={tab} onTab={onTab} onHome={onHome} onBack={back ? () => go(back) : undefined}>{children}</Shell>
+    <Shell tabs={OWN_TABS} tab={tab} onTab={onTab} onHome={onHome}
+      banner={<div className="sim-strip" role="status">Simulation · Example data (Max) · Nothing is saved to a server</div>}
+      onBack={back ? () => go(back) : undefined}>{children}</Shell>
   );
 
   switch (s) {
@@ -354,13 +383,20 @@ function OwnerApp({ onHome }) {
     case 'J3-03':
       return shell(<>
         <h1>Vilnius Animal Clinic wants to see Max’s record</h1>
-        <p className="meta">Dr. R. Kazlauskas · Verified clinic · Vilnius, Lithuania</p>
+        <p className="meta">Dr. T. Kazlauskas · Verified clinic · Vilnius, Lithuania</p>
         <span className="label">What can they see?</span>
         <div role="radiogroup">{SCOPES.map((x) => <Radio key={x} on={scope === x} onClick={() => setScope(x)}>{x}</Radio>)}</div>
         <span className="label">For how long?</span>
         <div role="radiogroup">{DURS.map((x) => <Radio key={x} on={dur === x} onClick={() => setDur(x)}>{x}</Radio>)}</div>
-        <span className="label">You’re about to share</span>
-        <div className="chips"><span className="chip">{scope}</span><span className="chip">{dur}</span></div>
+        <div className="card">
+          <b>Summary before you approve</b>
+          <dl className="kv">
+            <dt>Who</dt><dd>Vilnius Animal Clinic (Dr. T. Kazlauskas)</dd>
+            <dt>What</dt><dd>{scope}</dd>
+            <dt>For how long</dt><dd>{dur}</dd>
+          </dl>
+          <p className="small" style={{ marginBottom: 0 }}>This screen records your choice. Access and expiry are enforced by the PawFile service (clinic verification is manual in this prototype).</p>
+        </div>
         <div className="btns"><Btn onClick={() => go('J3-04')}>Approve</Btn><Btn kind="secondary" onClick={() => { closeReq('vilnius'); go('J3-11'); }}>Decline</Btn></div>
         <Btn kind="ghost" onClick={() => go('J3-12')}>I don’t know this clinic</Btn>
       </>, 'J3-01');
@@ -368,7 +404,7 @@ function OwnerApp({ onHome }) {
       return shell(<>
         <div className="faceid" aria-hidden="true"><I n="lock" size={64} /></div>
         <h1>Face ID didn’t recognise you</h1>
-        <p className="meta">We need to confirm it’s you before sharing health records.</p>
+        <p className="meta">We need to confirm it’s you before sharing health records. (Face ID is simulated in this demo; the live web app uses your 4-digit PIN.)</p>
         <Btn onClick={() => { setPin(''); go('J3-05'); }}>Use PIN instead</Btn>
         <Btn kind="secondary" onClick={() => go('J3-03')}>Cancel</Btn>
       </>, 'J3-03');
@@ -376,14 +412,21 @@ function OwnerApp({ onHome }) {
       return shell(<>
         <h1>Enter your PawFile PIN</h1>
         <div className="field"><label htmlFor="pin">4-digit PIN</label><input id="pin" type="password" inputMode="numeric" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} placeholder="• • • •" /></div>
-        <p className="small">Prototype: any 4 digits work.</p>
+        <p className="small">Prototype: any 4 digits work. In the live app, the server checks a hashed PIN and locks after 5 wrong tries.</p>
         <Btn disabled={pin.length !== 4} onClick={() => { setVilnius({ scope, dur }); closeReq('vilnius'); go('J3-06'); }}>Confirm</Btn>
       </>, 'J3-04');
     case 'J3-06':
       return shell(<>
-        <Banner kind="ok" title="Access approved">Vilnius Animal Clinic can now see Max’s record. We’ll tell you when they add a visit.</Banner>
-        <span className="label">What they can see</span><div className="card">{vilnius?.scope || scope}</div>
-        <span className="label">For how long</span><div className="card">{vilnius?.dur || dur}</div>
+        <Banner kind="ok" title="Access approved">Your permission has been recorded. We’ll tell you when they add a visit.</Banner>
+        <div className="card">
+          <b>Active permission</b>
+          <dl className="kv">
+            <dt>Who</dt><dd>Vilnius Animal Clinic (Dr. T. Kazlauskas)</dd>
+            <dt>What</dt><dd>{vilnius?.scope || scope}</dd>
+            <dt>For how long</dt><dd>{vilnius?.dur || dur}</dd>
+          </dl>
+          <p className="small" style={{ marginBottom: 0 }}>Enforced server-side by the PawFile service — not by this screen. Access stops automatically at expiry or when you revoke it.</p>
+        </div>
         <Btn onClick={() => go('J3-01')}>Done</Btn>
         <Btn kind="secondary" onClick={() => go('J3-07')}>Manage who has access</Btn>
       </>);
@@ -411,7 +454,14 @@ function OwnerApp({ onHome }) {
         <p className="meta">Show this code at the clinic desk. It works once.</p>
         <div className="qr" role="img" aria-label="QR code (placeholder)" />
         <div className="code">482 913</div>
-        <p className="meta" style={{ textAlign: 'center' }}>Valid for 10 minutes · Shares full history, today only</p>
+        <div className="card">
+          <b>What this code grants</b>
+          <dl className="kv">
+            <dt>Who</dt><dd>First verified clinic that enters this code</dd>
+            <dt>What</dt><dd>Full health history</dd>
+            <dt>For how long</dt><dd>Today only (until 23:59) · code expires in 10 min</dd>
+          </dl>
+        </div>
         <Demo who="the clinic"><Btn kind="outline" onClick={() => { setKaunasCode(true); closeReq('kaunas'); go('J3-13'); }}>Clinic entered the code</Btn></Demo>
         <Btn kind="secondary" onClick={() => go('J3-01')}>Cancel</Btn>
       </>, 'J3-01');

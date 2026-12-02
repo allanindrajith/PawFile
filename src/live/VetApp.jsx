@@ -10,7 +10,7 @@ import { liveChatApi } from '../lib/chat.js';
 import { Hero, QuickActions, RequestList, Tiles } from './HomeParts.jsx';
 import { AmendBox, AppointmentsCard, AuditCard, CredentialCard, DocsCard, MedsCard, RemindersCard, WeightCard, remindersFor } from './Clinical.jsx';
 import { addMedication, addWeight, amendVisit, bookAppointment, loadExtras, logView, openDocument, openPassport, setAppointment, submitCredential, uploadDocument } from '../lib/clinical.js';
-import { queueVisit, useOutbox } from '../lib/offline.js';
+import { flushOutbox, queueVisit, useOutbox } from '../lib/offline.js';
 
 const TABS = [
   { id: 'today', label: 'Today', icon: icons.today },
@@ -193,6 +193,17 @@ export default function VetApp({ profile, onSignOut, onRefresh }) {
     setBusy(false);
   };
 
+  const retryOutbox = async () => {
+    setBusy(true); setErr('');
+    try {
+      const r = await flushOutbox();
+      if (r.sent > 0) setS('saved');
+      else if (r.dropped.length) setErr(r.dropped[0].reason || 'Could not sync this visit.');
+      else setErr('Still offline. Your visit remains saved on this device and not shared yet.');
+    } catch (e) { setErr(explain(e)); }
+    setBusy(false);
+  };
+
   /* ---------- shared pieces ---------- */
   const errBanner = err && <Banner kind="err" title="That didn’t work">{err}</Banner>;
   const codeBox = (
@@ -224,7 +235,7 @@ export default function VetApp({ profile, onSignOut, onRefresh }) {
   const shell = (children, extra = {}) => (
     <Shell tabs={TABS} tab={s === 'profile' ? 'profile' : s === 'chat' ? 'chat' : VISIT_SCREENS.includes(s) ? 'visit' : 'today'} onHome={onSignOut} homeLabel="Sign out" live={live}
       overlay={toast && <div className="toast" role="status">{toast}</div>}
-      banner={outbox > 0 ? <div className="outbox" role="status">Waiting for a connection: {outbox} visit{outbox === 1 ? '' : 's'} saved on this device</div> : null}
+      banner={outbox > 0 && s !== 'syncfail' ? <button className="outbox-btn" onClick={() => go('syncfail')}>Offline: {outbox} visit{outbox === 1 ? '' : 's'} saved on this device · Not shared yet — Tap to retry</button> : null}
       onTab={(t) => (t === 'today' ? go('today') : t === 'profile' ? go('profile') : t === 'chat' ? go('chat') : canVisit ? startVisit() : go('novisit'))} {...extra}>
       {children}
     </Shell>
@@ -439,7 +450,7 @@ export default function VetApp({ profile, onSignOut, onRefresh }) {
       <>
         <h1>Allergy warning</h1>
         <Banner kind="err" title={`${pet.name} has a recorded ${conflict} allergy`}>
-          “{form.treatment}” is in the same family. Recorded by another clinic.
+          “{form.treatment}” is in the same family (recorded by another clinic). PawFile warns rather than blocks because recorded allergies can be unconfirmed or outweighed by clinical need — the clinical decision stays with you, and your reason is attached to the shared visit.
         </Banner>
         <Btn onClick={() => go('form')}>Change the treatment</Btn>
         <h2>Or keep it, with a reason</h2>
@@ -478,9 +489,21 @@ export default function VetApp({ profile, onSignOut, onRefresh }) {
     return shell(
       <>
         <h1>Couldn’t reach PawFile</h1>
-        <Banner kind="err" title="Not saved yet">You seem to be offline. Your note is kept on this screen, so don’t close the page. Try again when you have a connection.</Banner>
-        <span className="pill warn">Waiting to sync (1)</span>
-        <Btn onClick={save} disabled={busy}>{busy ? 'Trying…' : 'Try again now'}</Btn>
+        {errBanner}
+        <Banner kind="warn" title="You’re offline">Your connection dropped before the visit reached PawFile. Nothing is lost, and it will sync automatically when you’re back online.</Banner>
+        <div className="split-status">
+          <div className="split-box saved">
+            <b>Saved on this device</b>
+            Your visit note{form.diagnosis ? ` (${form.diagnosis})` : ''}{conflict ? ' and allergy override reason' : ''} is stored in this browser’s outbox and won’t be lost.
+          </div>
+          <div className="split-box unshared">
+            <b>Not shared yet</b>
+            The owner and other clinics cannot see this visit, and it is not in the shared record until sync succeeds.
+          </div>
+        </div>
+        <div className="card"><span className="pill warn">Waiting to sync ({Math.max(1, outbox)})</span></div>
+        <Btn onClick={retryOutbox} disabled={busy}>{busy ? 'Trying…' : 'Try again now'}</Btn>
+        <Btn kind="ghost" onClick={() => go('today')}>Back to today (keep draft saved)</Btn>
       </>,
     );
   }
