@@ -5,3 +5,6 @@ dist
 .env.*
 !.env.example
 .claude
+graphify-out/
+PAWFILE-FIGMA-MEMORY.md
+PAWFILE_FULL_HISTORY_AND_DETAILS.md
